@@ -53,11 +53,32 @@ local NAMES = { TANK = L.TANK, DAMAGER = L.DAMAGER, HEALER = L.HEALER }
 local ALIAS = { tank = "TANK", dd = "DAMAGER", dps = "DAMAGER", damage = "DAMAGER", heal = "HEALER", healer = "HEALER", heiler = "HEALER" }
 local OFFWORDS = { off = true, aus = true }
 
+-- aktiver Talentstand (1 oder 2)
+local function getSpec()
+	local ok, s
+	if GetActiveTalentGroup then ok, s = pcall(GetActiveTalentGroup) end
+	if (not ok or not s) and C_SpecializationInfo and C_SpecializationInfo.GetActiveSpecGroup then
+		ok, s = pcall(C_SpecializationInfo.GetActiveSpecGroup)
+	end
+	if ok and type(s) == "number" and not (issecretvalue and issecretvalue(s)) then return s end
+	return 1
+end
+
+-- die Rolle wird pro Talentstand gemerkt
 local function wanted()
 	KZRolleDB = KZRolleDB or {}
 	if KZRolleDB.role == nil then KZRolleDB.role = "TANK" end
-	if KZRolleDB.role == false then return nil end
-	return KZRolleDB.role
+	KZRolleDB.roles = KZRolleDB.roles or {}
+	local spec = getSpec()
+	-- neuer Talentstand: faengt mit der bisherigen Rolle an
+	if KZRolleDB.roles[spec] == nil then KZRolleDB.roles[spec] = KZRolleDB.role end
+	local r = KZRolleDB.roles[spec]
+	if r == false then return nil end
+	return r
+end
+
+local function specTag()
+	return " |cffaaaaaa(Spec " .. getSpec() .. ")|r"
 end
 
 local busy = false
@@ -176,6 +197,7 @@ end
 
 local function refreshMenu()
 	local r = wanted()
+	title:SetText(L.title .. specTag())
 	for _, b in ipairs(entries) do b.check:SetShown(b.role == (r or false)) end
 end
 
@@ -229,32 +251,51 @@ mb:SetScript("OnEnter", function(self)
 	GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 	GameTooltip:AddLine("Keine Zeit RoleSwap")
 	local r = wanted()
-	GameTooltip:AddLine(L.tip:format(r and NAMES[r] or L.OFF), 1, 1, 1)
+	GameTooltip:AddLine(L.tip:format(r and NAMES[r] or L.OFF) .. specTag(), 1, 1, 1)
 	GameTooltip:AddLine(L.hint, 0.7, 0.7, 0.7)
 	GameTooltip:Show()
 end)
 mb:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 setRole = function(role)
-	KZRolleDB = KZRolleDB or {}
-	KZRolleDB.role = role
+	wanted()
+	KZRolleDB.roles[getSpec()] = role
 	if role then
-		print(P .. L.set:format(NAMES[role]))
+		print(P .. L.set:format(NAMES[role]) .. specTag())
 		setLFG()
 		apply()
 	else
-		print(P .. L.off)
+		print(P .. L.off .. specTag())
 	end
 	updateIcon()
 	refreshMenu()
 end
 
+local lastSpec
 local init = CreateFrame("Frame")
 init:RegisterEvent("PLAYER_LOGIN")
-init:SetScript("OnEvent", function()
-	wanted()
-	placeButton()
+pcall(init.RegisterEvent, init, "ACTIVE_TALENT_GROUP_CHANGED")
+pcall(init.RegisterEvent, init, "PLAYER_TALENT_UPDATE")
+init:SetScript("OnEvent", function(_, event)
+	if event == "PLAYER_LOGIN" then
+		wanted()
+		lastSpec = getSpec()
+		placeButton()
+		updateIcon()
+		return
+	end
+	-- Talentstand gewechselt: gemerkte Rolle fuer diesen Stand setzen
+	local spec = getSpec()
+	if not lastSpec or spec == lastSpec then return end
+	lastSpec = spec
+	local r = wanted()
 	updateIcon()
+	refreshMenu()
+	print(P .. L.tip:format(r and NAMES[r] or L.OFF) .. specTag())
+	if r then
+		setLFG()
+		later()
+	end
 end)
 
 SLASH_KZROLLE1 = "/rolle"
